@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.14'
       - run: python -m pip install --upgrade pip
-      - run: pip install homeassistant pytest pytest-homeassistant-custom-component
+      - run: pip install pytest-homeassistant
       - run: python -m pytest tests -q
       - run: python -m compileall -q custom_components
   hacs:
