@@ -113,13 +113,11 @@ class LocalTemperatureGapSensor(DanfossAllyRoomEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Room mean minus the valve reading; unknown unless both are fresh."""
+        """Room mean minus the valve reading; unknown unless both are available."""
         status = self.coordinator.statuses[self.room.area_id]
         if status.mean_temperature is None or status.evaluated_at is None:
             return None
-        valve_temperature = self.coordinator.fresh_valve_temperature(
-            self.valve, now=status.evaluated_at
-        )
+        valve_temperature = self.coordinator.valve_temperature(self.valve)
         if valve_temperature is None:
             return None
         return round(status.mean_temperature - valve_temperature, 2)

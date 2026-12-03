@@ -239,7 +239,8 @@ async def test_config_flow_setup_services_options_and_unload(
     window_id = next(e for e in own if e.startswith("binary_sensor."))
     assert hass.states.get(window_id).state == "on"
     gap_id = next(e for e in own if "gap" in e)
-    assert hass.states.get(gap_id).state == "unknown"
+    # Mean 25.5, valve reports 20.5 and is available: the gap shows at once.
+    assert hass.states.get(gap_id).state == "5.0"
 
     # A closed contact is written promptly from the state-change event.
     hass.states.async_set(ids["contact"], "off")

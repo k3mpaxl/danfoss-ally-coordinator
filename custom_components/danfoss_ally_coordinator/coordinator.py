@@ -19,6 +19,7 @@ from homeassistant.const import (
     STATE_OFF,
     STATE_ON,
     STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -210,7 +211,8 @@ class RoomCoordinator:
         self._sync_records = sync_records or {}
         self._sync_state_store = sync_state_store
         self._expected_setpoint_echoes: dict[str, tuple[float, datetime]] = {}
-        self._valve_temperature_changed_at: dict[str, datetime] = {}
+        # Valve reading used by the last calibration write, per climate entity.
+        self._calibrated_reading: dict[str, float] = {}
         self._listeners: list[Callable[[], None]] = []
         self._unsubscribers: list[Callable[[], None]] = []
         self._tasks: set[asyncio.Task] = set()
@@ -348,32 +350,24 @@ class RoomCoordinator:
     def async_observe_valve_state(
         self, entity_id: str, old_state: State | None, new_state: State | None
     ) -> None:
-        """Remember when a valve's own temperature reading demonstrably changed.
-
-        A climate state can be refreshed by any thermostat attribute, so only a
-        changed ``current_temperature`` proves that the valve reading itself is live.
-        """
+        """Refresh the displayed gaps when a valve reports a changed temperature."""
         if old_state is None or new_state is None:
             return
         old_value = _finite(old_state.attributes.get("current_temperature"))
         new_value = _finite(new_state.attributes.get("current_temperature"))
-        if old_value is not None and new_value is not None and old_value != new_value:
-            self._valve_temperature_changed_at[entity_id] = new_state.last_updated
+        if old_value != new_value:
             self._notify_listeners()
 
-    def fresh_valve_temperature(
-        self, valve: ValveTarget, *, now: datetime
-    ) -> float | None:
-        """Return the valve's reported temperature only if it is demonstrably live."""
+    def valve_temperature(self, valve: ValveTarget) -> float | None:
+        """Return the valve's own temperature while Home Assistant reports it available.
+
+        Like the room sensors: ZHA drops unchanged reports and marks a silent device
+        unavailable itself, so an unchanged reading is still the valve's real value.
+        """
         if valve.climate_entity_id is None:
             return None
-        changed_at = self._valve_temperature_changed_at.get(valve.climate_entity_id)
         climate = self.hass.states.get(valve.climate_entity_id)
-        if (
-            changed_at is None
-            or climate is None
-            or now - changed_at > self.max_sensor_age
-        ):
+        if climate is None or climate.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             return None
         return _finite(climate.attributes.get("current_temperature"))
 
@@ -624,11 +618,16 @@ class RoomCoordinator:
             )
             if mean is None:
                 raise HomeAssistantError("No fresh room temperature is available")
-            valve_temperature = self.fresh_valve_temperature(valve, now=now)
+            valve_temperature = self.valve_temperature(valve)
             if valve_temperature is None:
+                raise HomeAssistantError("The valve's own temperature is unavailable")
+            if (
+                self._calibrated_reading.get(valve.climate_entity_id)
+                == valve_temperature
+            ):
                 raise HomeAssistantError(
-                    "The valve has not reported a changed temperature recently; "
-                    "try again after it reports a new reading"
+                    "The valve has not reported a new temperature since the last "
+                    "calibration; its reading still carries the old offset"
                 )
             offset_state = self.hass.states.get(valve.calibration_entity_id)
             current_offset = _finite(offset_state.state) if offset_state else None
@@ -662,6 +661,7 @@ class RoomCoordinator:
             actual = _finite(confirmed.state) if confirmed else None
             if actual is None or abs(actual - desired) > 0.05:
                 raise HomeAssistantError("Local calibration readback mismatch")
+            self._calibrated_reading[valve.climate_entity_id] = valve_temperature
             self.statuses[room.area_id].last_reason = "manual_calibration"
             self._notify_listeners()
             return result

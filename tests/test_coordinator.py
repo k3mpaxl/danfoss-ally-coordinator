@@ -1141,8 +1141,8 @@ def test_calibration_refuses_unavailable_room_temperature() -> None:
     assert hass.services.calls == []
 
 
-def test_calibration_refuses_valve_reading_not_proven_fresh() -> None:
-    """A recently refreshed climate state alone does not prove the reading is new."""
+def test_gap_sensor_uses_a_quiet_valve_while_it_is_available() -> None:
+    """A valve whose temperature has not changed for hours still has a valid reading."""
     hass = _calibration_hass()
     coordinator = RoomCoordinator(
         hass,
@@ -1150,15 +1150,48 @@ def test_calibration_refuses_valve_reading_not_proven_fresh() -> None:
         enabled=False,
         max_sensor_age=timedelta(hours=2),
     )
-    # Another attribute changed; current_temperature stayed the same.
-    coordinator.async_observe_valve_state(
-        "climate.one",
-        state("climate.one", "heat", {"current_temperature": 21.0, "x": 1}),
-        hass.states.get("climate.one"),
+    valve = _calibration_room().valves[0]
+
+    assert coordinator.valve_temperature(valve) == 21.0
+
+    hass.states.set(state("climate.one", "unavailable"))
+    assert coordinator.valve_temperature(valve) is None
+
+
+def test_calibration_uses_a_quiet_valve_reading() -> None:
+    hass = _calibration_hass()
+    coordinator = RoomCoordinator(
+        hass,
+        rooms=(_calibration_room(),),
+        enabled=False,
+        max_sensor_age=timedelta(hours=2),
     )
-    with pytest.raises(HomeAssistantError, match="changed temperature"):
+    result = asyncio.run(
+        coordinator.async_calibrate_local_sensor("climate.one", now=NOW)
+    )
+    assert result["valve_temperature"] == 21.0
+    assert result["offset"] == 0.8
+
+
+def test_calibration_waits_for_a_new_valve_reading_after_a_write() -> None:
+    """The valve's reading carries the old offset until it reports again."""
+    hass = _calibration_hass()
+    coordinator = RoomCoordinator(
+        hass,
+        rooms=(_calibration_room(),),
+        enabled=False,
+        max_sensor_age=timedelta(hours=2),
+    )
+    asyncio.run(coordinator.async_calibrate_local_sensor("climate.one", now=NOW))
+    writes = len(hass.services.calls)
+
+    with pytest.raises(HomeAssistantError, match="new temperature"):
         asyncio.run(coordinator.async_calibrate_local_sensor("climate.one", now=NOW))
-    assert hass.services.calls == []
+    assert len(hass.services.calls) == writes
+
+    # The valve reports its new, offset-corrected reading: calibration is open again.
+    hass.states.set(state("climate.one", "heat", {"current_temperature": 21.8}))
+    asyncio.run(coordinator.async_calibrate_local_sensor("climate.one", now=NOW))
 
 
 def test_calibration_refuses_covered_radiator_mode() -> None:
@@ -1184,10 +1217,10 @@ def test_local_temperature_gap_is_read_only_per_valve() -> None:
     evaluate(coordinator)
     entity = LocalTemperatureGapSensor(coordinator, room, room.valves[0])
     assert "one" in entity.unique_id
-    # Unknown until the valve has demonstrably reported a new reading.
-    assert entity.native_value is None
-    _observe_live_valve(coordinator, hass)
+    # An available valve counts at once, even if its reading never changes.
     assert entity.native_value == 0.8
+    hass.states.set(state("climate.one", "unavailable"))
+    assert entity.native_value is None
     assert hass.services.calls == []
 
 
