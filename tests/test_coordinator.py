@@ -225,7 +225,6 @@ def test_source_count_matches_only_readings_used_by_the_mean() -> None:
             "sensor.good",
             "sensor.no_unit",
             "sensor.nan",
-            "sensor.old",
         ),
         window_entity_ids=(),
     )
@@ -235,9 +234,6 @@ def test_source_count_matches_only_readings_used_by_the_mean() -> None:
                 "sensor.good": state("sensor.good", "20.0", CELSIUS),
                 "sensor.no_unit": state("sensor.no_unit", "21.0"),
                 "sensor.nan": state("sensor.nan", "nan", CELSIUS),
-                "sensor.old": state(
-                    "sensor.old", "22.0", CELSIUS, updated=NOW - timedelta(hours=3)
-                ),
                 "switch.trv_window": state("switch.trv_window", "off"),
             }
         ),
@@ -252,8 +248,47 @@ def test_source_count_matches_only_readings_used_by_the_mean() -> None:
     assert coordinator.statuses["office"].valid_temperature_sources == 1
 
 
+def test_quiet_sensor_counts_while_home_assistant_reports_it_available() -> None:
+    """Issue #3: an unchanged value from an available sensor stays valid for hours."""
+    room = RoomDefinition(
+        "office",
+        "Büro",
+        (ValveTarget("trv-1", "number.trv", "switch.window"),),
+        ("sensor.quiet", "sensor.dead", "sensor.unknown"),
+        (),
+    )
+    coordinator = RoomCoordinator(
+        FakeHass(
+            {
+                "sensor.quiet": state(
+                    "sensor.quiet", "21.5", CELSIUS, updated=NOW - timedelta(hours=9)
+                ),
+                "sensor.dead": state("sensor.dead", "unavailable", CELSIUS),
+                "sensor.unknown": state("sensor.unknown", "unknown", CELSIUS),
+            }
+        ),
+        rooms=(room,),
+        enabled=False,
+        max_sensor_age=timedelta(hours=2),
+    )
+
+    evaluate(coordinator)
+
+    assert coordinator.statuses["office"].mean_temperature == 21.5
+    assert coordinator.statuses["office"].valid_temperature_sources == 1
+    statuses = {
+        item["entity_id"]: item["status"]
+        for item in coordinator.source_details(room)["temperature"]
+    }
+    assert statuses == {
+        "sensor.quiet": "used",
+        "sensor.dead": "unavailable",
+        "sensor.unknown": "unavailable",
+    }
+
+
 def test_steady_sensor_stays_valid_while_it_keeps_reporting() -> None:
-    """An unchanged value confirmed by a recent report is fresh, not stale."""
+    """An unchanged value confirmed by a recent report is valid."""
     room = RoomDefinition(
         "office",
         "Büro",
@@ -525,16 +560,13 @@ def test_ignored_sources_are_listed_but_not_used() -> None:
         "office",
         "Office",
         (ValveTarget("trv", "number.temp", "switch.window"),),
-        ("sensor.room", "sensor.radiator_shelf", "sensor.old"),
+        ("sensor.room", "sensor.radiator_shelf"),
         ("binary_sensor.phantom", "binary_sensor.door"),
     )
     hass = FakeHass(
         {
             "sensor.room": state("sensor.room", "21.0", CELSIUS),
             "sensor.radiator_shelf": state("sensor.radiator_shelf", "30.0", CELSIUS),
-            "sensor.old": state(
-                "sensor.old", "20.0", CELSIUS, updated=NOW - timedelta(hours=5)
-            ),
             "binary_sensor.phantom": state("binary_sensor.phantom", "on"),
             "binary_sensor.door": state("binary_sensor.door", "off"),
             "switch.window": state("switch.window", "on"),
@@ -1094,8 +1126,9 @@ def test_calibration_respects_the_number_entity_limits() -> None:
     assert result["offset"] == 0.5
 
 
-def test_calibration_refuses_stale_room_temperature() -> None:
-    hass = _calibration_hass(room_age=timedelta(hours=3))
+def test_calibration_refuses_unavailable_room_temperature() -> None:
+    hass = _calibration_hass()
+    hass.states.set(state("sensor.room", "unavailable", CELSIUS))
     coordinator = RoomCoordinator(
         hass,
         rooms=(_calibration_room(),),
@@ -1246,50 +1279,6 @@ def test_offline_valve_is_skipped_and_retried_later() -> None:
     hass.states.set(state("climate.one", "heat", {"temperature": 20.0}))
     evaluate(coordinator)
     assert written(hass) == ["number.one", "switch.one"]
-
-
-def test_sources_count_again_only_after_reporting_since_restart() -> None:
-    """Cached values restored at start-up look fresh but prove nothing."""
-    room = RoomDefinition(
-        "office",
-        "Office",
-        (ValveTarget("trv", "number.trv", "switch.trv"),),
-        ("sensor.restored", "sensor.reported"),
-        (),
-    )
-    started = NOW - timedelta(minutes=10)
-    hass = FakeHass(
-        {
-            "sensor.restored": state(
-                "sensor.restored",
-                "30.0",
-                CELSIUS,
-                updated=started - timedelta(seconds=5),
-            ),
-            "sensor.reported": state(
-                "sensor.reported",
-                "21.0",
-                CELSIUS,
-                updated=started + timedelta(minutes=2),
-            ),
-        }
-    )
-    coordinator = RoomCoordinator(
-        hass, rooms=(room,), enabled=False, max_sensor_age=timedelta(hours=2)
-    )
-    coordinator._ha_started_at = started
-
-    evaluate(coordinator)
-
-    assert coordinator.statuses["office"].mean_temperature == 21.0
-    statuses = {
-        item["entity_id"]: item["status"]
-        for item in coordinator.source_details(room)["temperature"]
-    }
-    assert statuses == {
-        "sensor.restored": "waiting_since_restart",
-        "sensor.reported": "used",
-    }
 
 
 def test_setpoint_sync_respects_each_valves_own_limits() -> None:

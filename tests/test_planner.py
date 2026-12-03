@@ -6,25 +6,23 @@ from custom_components.danfoss_ally_coordinator.planner import (
     SyncRecord,
     TemperatureReading,
     average_temperature_celsius,
+    count_valid_readings,
     desired_local_calibration,
     should_push_temperature,
 )
 
 
-def test_average_temperature_uses_only_fresh_numeric_temperature_sources() -> None:
-    """A room average uses all valid fresh sources, converting Fahrenheit first."""
-    now = datetime(2026, 10, 9, 12, 0, tzinfo=UTC)
+def test_average_temperature_uses_all_numeric_sources_whatever_their_age() -> None:
+    """Age plays no part: HA's availability decides; Fahrenheit is converted first."""
     readings = (
-        TemperatureReading("sensor.wall", 20.0, "°C", now - timedelta(minutes=5)),
-        TemperatureReading("sensor.air", 69.8, "°F", now - timedelta(minutes=10)),
-        TemperatureReading("sensor.stale", 31.0, "°C", now - timedelta(hours=3)),
-        TemperatureReading("sensor.invalid", None, "°C", now - timedelta(minutes=1)),
+        TemperatureReading("sensor.wall", 20.0, "°C"),
+        TemperatureReading("sensor.air", 69.8, "°F"),
+        TemperatureReading("sensor.invalid", None, "°C"),
+        TemperatureReading("sensor.no_unit", 25.0, None),
     )
 
-    assert (
-        average_temperature_celsius(readings, now=now, max_age=timedelta(hours=2))
-        == 20.5
-    )
+    assert average_temperature_celsius(readings) == 20.5
+    assert count_valid_readings(readings) == 2
 
 
 def test_temperature_sync_respects_vendor_cadence_but_refreshes_before_expiry() -> None:

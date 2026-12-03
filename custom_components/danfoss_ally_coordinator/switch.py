@@ -110,7 +110,7 @@ class RoomSourceSwitch(DanfossAllyRoomEntity, SwitchEntity):
     """On while a discovered sensor or contact is used for its room.
 
     The icon shows the source's current status: used, ignored, or unusable
-    (unavailable, stale or an unsupported unit).
+    (unavailable or an unsupported unit).
     """
 
     _entity_suffix = "source"

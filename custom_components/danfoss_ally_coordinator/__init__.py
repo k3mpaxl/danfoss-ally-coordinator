@@ -41,6 +41,7 @@ from .const import (
     CONF_HEAT_SOURCE,
     CONF_LOAD_BALANCING_AREAS,
     CONF_MAX_SENSOR_AGE_MINUTES,
+    CONF_SENSOR_SILENCE_HINT,
     CONF_SETPOINT_SYNC_DISABLED_AREAS,
     CONF_STARTUP_DELAY_MINUTES,
     CONF_SYNC_TEMPERATURE,
@@ -50,6 +51,7 @@ from .const import (
     DEFAULT_AGGREGATION,
     DEFAULT_EXERCISE_DAY,
     DEFAULT_EXERCISE_TIME,
+    DEFAULT_SENSOR_SILENCE_HINT,
     DEFAULT_STARTUP_DELAY_MINUTES,
     DEFAULT_SYNC_TEMPERATURE,
     DEFAULT_SYNC_VALVE_WINDOWS,
@@ -158,6 +160,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: DanfossAllyConfigEntry) 
         enabled=bool(configuration[CONF_ENABLED]),
         max_sensor_age=timedelta(
             minutes=int(configuration[CONF_MAX_SENSOR_AGE_MINUTES])
+        ),
+        silence_hint=bool(
+            configuration.get(CONF_SENSOR_SILENCE_HINT, DEFAULT_SENSOR_SILENCE_HINT)
         ),
         sync_temperature=bool(
             configuration.get(CONF_SYNC_TEMPERATURE, DEFAULT_SYNC_TEMPERATURE)

@@ -8,6 +8,7 @@ NAME = "Danfoss Ally Coordinator"
 CONF_AREAS = "areas"
 CONF_ENABLED = "enabled"
 CONF_MAX_SENSOR_AGE_MINUTES = "max_sensor_age_minutes"
+CONF_SENSOR_SILENCE_HINT = "sensor_silence_hint"
 
 CONF_SYNC_TEMPERATURE = "sync_temperature"
 CONF_SYNC_WINDOWS = "sync_windows"
@@ -42,6 +43,7 @@ AGGREGATION_MEAN = "mean"
 
 DEFAULT_ENABLED = False
 DEFAULT_MAX_SENSOR_AGE_MINUTES = 120
+DEFAULT_SENSOR_SILENCE_HINT = False
 
 DEFAULT_SYNC_TEMPERATURE = True
 DEFAULT_SYNC_WINDOWS = True

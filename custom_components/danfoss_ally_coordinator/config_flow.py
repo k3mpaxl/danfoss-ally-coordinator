@@ -22,6 +22,7 @@ from .const import (
     CONF_EXERCISE_TIME,
     CONF_HEAT_SOURCE,
     CONF_MAX_SENSOR_AGE_MINUTES,
+    CONF_SENSOR_SILENCE_HINT,
     CONF_STARTUP_DELAY_MINUTES,
     CONF_SYNC_TEMPERATURE,
     CONF_SYNC_VALVE_WINDOWS,
@@ -32,6 +33,7 @@ from .const import (
     DEFAULT_EXERCISE_DAY,
     DEFAULT_EXERCISE_TIME,
     DEFAULT_MAX_SENSOR_AGE_MINUTES,
+    DEFAULT_SENSOR_SILENCE_HINT,
     DEFAULT_STARTUP_DELAY_MINUTES,
     DEFAULT_SYNC_TEMPERATURE,
     DEFAULT_SYNC_VALVE_WINDOWS,
@@ -89,6 +91,12 @@ def _schema(rooms, defaults: dict[str, Any]) -> vol.Schema:
             vol.Required(
                 CONF_ENABLED,
                 default=defaults.get(CONF_ENABLED, DEFAULT_ENABLED),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_SENSOR_SILENCE_HINT,
+                default=defaults.get(
+                    CONF_SENSOR_SILENCE_HINT, DEFAULT_SENSOR_SILENCE_HINT
+                ),
             ): selector.BooleanSelector(),
             vol.Required(
                 CONF_MAX_SENSOR_AGE_MINUTES,

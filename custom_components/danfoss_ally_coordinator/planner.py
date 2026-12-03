@@ -15,7 +15,6 @@ class TemperatureReading:
     entity_id: str
     value: float | None
     unit: str | None
-    observed_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,48 +66,41 @@ def _to_celsius(value: float, unit: str | None) -> float | None:
 
 READING_USED = "used"
 READING_UNAVAILABLE = "unavailable"
-READING_STALE = "stale"
 READING_UNSUPPORTED_UNIT = "unsupported_unit"
 
 
-def classify_reading(
-    reading: TemperatureReading, *, now: datetime, max_age: timedelta
-) -> tuple[str, float | None]:
-    """Return whether one reading enters the mean, and its Celsius value if so."""
+def classify_reading(reading: TemperatureReading) -> tuple[str, float | None]:
+    """Return whether one reading enters the mean, and its Celsius value if so.
+
+    Age plays no part: Home Assistant (ZHA's keep-alive) marks a silent device
+    `unavailable`, and until then its last value stands.
+    """
     if reading.value is None or not math.isfinite(reading.value):
         return READING_UNAVAILABLE, None
-    if now - reading.observed_at > max_age:
-        return READING_STALE, None
     celsius = _to_celsius(reading.value, reading.unit)
     if celsius is None or not math.isfinite(celsius):
         return READING_UNSUPPORTED_UNIT, None
     return READING_USED, celsius
 
 
-def _valid_celsius(
-    readings: tuple[TemperatureReading, ...], *, now: datetime, max_age: timedelta
-) -> list[float]:
-    """Return fresh, finite, supported-unit readings converted to Celsius."""
+def _valid_celsius(readings: tuple[TemperatureReading, ...]) -> list[float]:
+    """Return finite, supported-unit readings converted to Celsius."""
     temperatures: list[float] = []
     for reading in readings:
-        status, celsius = classify_reading(reading, now=now, max_age=max_age)
+        status, celsius = classify_reading(reading)
         if status == READING_USED:
             temperatures.append(celsius)
     return temperatures
 
 
 def average_temperature_celsius(
-    readings: tuple[TemperatureReading, ...],
-    *,
-    now: datetime,
-    max_age: timedelta,
-    method: str = "mean",
+    readings: tuple[TemperatureReading, ...], *, method: str = "mean"
 ) -> float | None:
-    """Return the median or mean of fresh, finite temperature readings in Celsius.
+    """Return the median or mean of finite temperature readings in Celsius.
 
     The median ignores a single outlier, such as a sensor above a radiator.
     """
-    temperatures = _valid_celsius(readings, now=now, max_age=max_age)
+    temperatures = _valid_celsius(readings)
     if not temperatures:
         return None
     if method == "median":
@@ -116,14 +108,9 @@ def average_temperature_celsius(
     return round(statistics.fmean(temperatures), 2)
 
 
-def count_valid_readings(
-    readings: tuple[TemperatureReading, ...],
-    *,
-    now: datetime,
-    max_age: timedelta,
-) -> int:
+def count_valid_readings(readings: tuple[TemperatureReading, ...]) -> int:
     """Count exactly the readings that contribute to the mean."""
-    return len(_valid_celsius(readings, now=now, max_age=max_age))
+    return len(_valid_celsius(readings))
 
 
 def desired_local_calibration(

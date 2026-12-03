@@ -436,8 +436,9 @@ async def test_two_valve_room_syncs_setpoints_and_balances_load(
 async def test_after_a_restart_valves_wait_for_the_zigbee_network(
     hass: HomeAssistant, office
 ) -> None:
-    """No write during the start-up delay; temperatures need a fresh report."""
+    """No write during the start-up delay; sensors count while HA reports them."""
     ids, calls = office["ids"], office["calls"]
+    hass.states.async_set(ids["phantom"], "unavailable")
     hass.set_state(CoreState.not_running)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -460,8 +461,9 @@ async def test_after_a_restart_valves_wait_for_the_zigbee_network(
         if entity.platform == DOMAIN and entity.unique_id.endswith("_mean_temperature")
     )
     assert hass.states.get(mean_id).attributes["writes_resume_at"] is not None
-    # Values restored at start-up are not trusted until the sensor reports again.
-    assert hass.states.get(mean_id).state == "unknown"
+    # A sensor HA reports as available counts at once; ZHA marks dead ones
+    # unavailable itself, so no extra confirmation after a restart is needed.
+    assert hass.states.get(mean_id).state != "unknown"
 
     # During the delay diagnostics follow the sources, but nothing is written.
     hass.states.async_set(ids["contact"], "off")
@@ -879,3 +881,88 @@ async def test_setup_tolerates_identifiers_with_more_than_two_parts(
     assert entry.state is config_entries.ConfigEntryState.LOADED
     valve = entry.runtime_data.rooms[0].valves[0]
     assert valve.ieee == "00:11"
+
+
+async def _silence_setup(hass: HomeAssistant, office, **options):
+    """Set up the office with a single live room sensor and return its entry."""
+    ids = office["ids"]
+    hass.states.async_set(ids["phantom"], "unavailable")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            "areas": [office["area_id"]],
+            "enabled": False,
+            "max_sensor_age_minutes": 120,
+            **options,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def _silence_issue(hass: HomeAssistant, entity_id: str):
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"sensor_silent_{entity_id}")
+
+
+async def test_quiet_sensor_gives_no_hint_unless_switched_on(
+    hass: HomeAssistant, office
+) -> None:
+    """Default off: a sensor silent for 5 h still counts and nothing is raised."""
+    entry = await _silence_setup(hass, office)
+    later = dt_util.utcnow() + timedelta(hours=5)
+    await entry.runtime_data.async_evaluate_all(
+        now=later, reason="test", allow_writes=False
+    )
+
+    assert _silence_issue(hass, office["ids"]["room"]) is None
+    status = entry.runtime_data.statuses[office["area_id"]]
+    assert status.mean_temperature == 21.0
+
+
+async def test_silence_hint_raises_and_clears_a_repair_issue(
+    hass: HomeAssistant, office
+) -> None:
+    """On: an available sensor silent past the limit raises a hint; a value ends it."""
+    ids = office["ids"]
+    entry = await _silence_setup(hass, office, sensor_silence_hint=True)
+    coordinator = entry.runtime_data
+    now = dt_util.utcnow()
+
+    await coordinator.async_evaluate_all(
+        now=now + timedelta(minutes=30), reason="test", allow_writes=False
+    )
+    assert _silence_issue(hass, ids["room"]) is None
+
+    await coordinator.async_evaluate_all(
+        now=now + timedelta(hours=3), reason="test", allow_writes=False
+    )
+    issue = _silence_issue(hass, ids["room"])
+    assert issue is not None
+    assert issue.translation_key == "sensor_silent"
+    assert issue.translation_placeholders["area"] == "Office"
+    assert coordinator.statuses[office["area_id"]].mean_temperature == 21.0
+
+    # The sensor reports again: the hint goes away by itself.
+    hass.states.async_set(ids["room"], "21.5", CELSIUS)
+    await hass.async_block_till_done()
+    await coordinator.async_evaluate_all(now=now, reason="test", allow_writes=False)
+    assert _silence_issue(hass, ids["room"]) is None
+
+
+async def test_silence_hint_ignores_unavailable_sensors_and_ends_on_unload(
+    hass: HomeAssistant, office
+) -> None:
+    """Only an available sensor is hinted at; unloading removes the hint."""
+    ids = office["ids"]
+    entry = await _silence_setup(hass, office, sensor_silence_hint=True)
+    coordinator = entry.runtime_data
+    later = dt_util.utcnow() + timedelta(hours=3)
+
+    await coordinator.async_evaluate_all(now=later, reason="test", allow_writes=False)
+    assert _silence_issue(hass, ids["room"]) is not None
+    assert _silence_issue(hass, ids["phantom"]) is None
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert _silence_issue(hass, ids["room"]) is None

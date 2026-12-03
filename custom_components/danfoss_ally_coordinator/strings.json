@@ -7,7 +7,8 @@
         "data": {
           "areas": "Areas to coordinate",
           "enabled": "Enable Zigbee synchronization",
-          "max_sensor_age_minutes": "Maximum age of a temperature value",
+          "sensor_silence_hint": "Hint when a sensor stays silent",
+          "max_sensor_age_minutes": "Silence limit for the hint",
           "sync_temperature": "Write room temperature to valves",
           "sync_windows": "Write window status to valves",
           "sync_valve_windows": "Share valves' own open-window detection",
@@ -23,7 +24,8 @@
         "data_description": {
           "areas": "Only selected areas are monitored. Areas without a matching ZHA Danfoss thermostat are omitted.",
           "enabled": "When off, the integration calculates and displays mean/window state but never writes thermostat values.",
-          "max_sensor_age_minutes": "Sensors that have not reported for longer, or are unavailable or non-numeric, are excluded from the mean.",
+          "sensor_silence_hint": "Off by default. A sensor stays in the room mean as long as Home Assistant reports it as available, even if its temperature does not change. When on, a repair hint appears if an available sensor has sent no temperature for longer than the silence limit.",
+          "max_sensor_age_minutes": "Used for the hint above and for judging a valve's own temperature during calibration. Sensors that are unavailable or non-numeric are always excluded from the mean.",
           "sync_temperature": "The cadence follows each valve's covered-radiator mode (read-only): every 5–25 minutes when covered, 30 minutes to 2¾ hours when exposed.",
           "sync_windows": "Any available open contact opens the room; unavailable contacts are ignored. Required for valve-window sharing.",
           "sync_valve_windows": "When one valve detects an open window itself, all valves in the area close. Valves in covered-radiator mode do not detect windows themselves.",
@@ -53,7 +55,8 @@
         "data": {
           "areas": "Areas to coordinate",
           "enabled": "Enable Zigbee synchronization",
-          "max_sensor_age_minutes": "Maximum age of a temperature value",
+          "sensor_silence_hint": "Hint when a sensor stays silent",
+          "max_sensor_age_minutes": "Silence limit for the hint",
           "sync_temperature": "Write room temperature to valves",
           "sync_windows": "Write window status to valves",
           "sync_valve_windows": "Share valves' own open-window detection",
@@ -69,7 +72,8 @@
         "data_description": {
           "areas": "Only selected areas are monitored. Areas without a matching ZHA Danfoss thermostat are omitted.",
           "enabled": "When off, the integration calculates and displays mean/window state but never writes thermostat values.",
-          "max_sensor_age_minutes": "Sensors that have not reported for longer, or are unavailable or non-numeric, are excluded from the mean.",
+          "sensor_silence_hint": "Off by default. A sensor stays in the room mean as long as Home Assistant reports it as available, even if its temperature does not change. When on, a repair hint appears if an available sensor has sent no temperature for longer than the silence limit.",
+          "max_sensor_age_minutes": "Used for the hint above and for judging a valve's own temperature during calibration. Sensors that are unavailable or non-numeric are always excluded from the mean.",
           "sync_temperature": "The cadence follows each valve's covered-radiator mode (read-only): every 5–25 minutes when covered, 30 minutes to 2¾ hours when exposed.",
           "sync_windows": "Any available open contact opens the room; unavailable contacts are ignored. Required for valve-window sharing.",
           "sync_valve_windows": "When one valve detects an open window itself, all valves in the area close. Valves in covered-radiator mode do not detect windows themselves.",
@@ -184,6 +188,10 @@
     "incomplete_valve": {
       "title": "{valve} in {area} is not coordinated",
       "description": "ZHA does not provide the control entities this integration needs for the Danfoss valve {valve} ({area}): {missing}. The valve is shown but never written.\n\nFix: if an entity is disabled, enable it. Otherwise open Settings → Devices & services → ZHA → {valve}, choose ⋮ → Reconfigure, then restart Home Assistant. This happens when ZHA marked the valve's Danfoss attributes as unsupported during pairing."
+    },
+    "sensor_silent": {
+      "title": "Sensor {sensor} in {area} sent no temperature for {hours} h",
+      "description": "Home Assistant still reports {sensor} ({area}) as available, but it has sent no temperature value for {hours} hours. Its last value still counts in the room mean. This is normal for Zigbee sensors whose temperature does not change; if the value looks frozen, check the sensor. You can switch this hint off in the integration's options."
     }
   }
 }

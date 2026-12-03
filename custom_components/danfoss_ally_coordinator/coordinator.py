@@ -22,6 +22,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
@@ -33,6 +34,7 @@ from .const import (
     CONF_LOAD_BALANCING_AREAS,
     CONF_SETPOINT_SYNC_DISABLED_AREAS,
     DEFAULT_AGGREGATION,
+    DOMAIN,
     EXERCISE_STAGGER_MINUTES,
     HEAT_AVAILABLE_REFRESH,
     LOCAL_EVALUATION_INTERVAL,
@@ -148,6 +150,7 @@ class RoomCoordinator:
         configuration: dict[str, Any] | None = None,
         enabled: bool,
         max_sensor_age: timedelta,
+        silence_hint: bool = False,
         sync_temperature: bool = True,
         sync_windows: bool = True,
         sync_valve_windows: bool = False,
@@ -169,7 +172,11 @@ class RoomCoordinator:
         self.configuration = configuration or {}
         self.rooms = rooms
         self.enabled = enabled
+        # Silence limit: only for the optional hint and the valves' own
+        # temperature; a sensor stays in the room mean while HA reports it available.
         self.max_sensor_age = max_sensor_age
+        self.silence_hint = silence_hint
+        self._silent_sensors: set[str] = set()
 
         self.sync_temperature = sync_temperature
         self.sync_windows = sync_windows
@@ -197,8 +204,6 @@ class RoomCoordinator:
         # Extra demand sources (e.g. floor heating): climate entity -> room name.
         self.demand_climates = dict(demand_climates or {})
         self.startup_delay = startup_delay
-        # Set after a Home Assistant restart: values from before it are unconfirmed.
-        self._ha_started_at: datetime | None = None
         self._restarting = False
         self.writes_resume_at: datetime | None = None
         self.statuses = {room.area_id: RoomStatus() for room in rooms}
@@ -277,7 +282,6 @@ class RoomCoordinator:
         """
         if self._restarting:
             now = dt_util.utcnow()
-            self._ha_started_at = now
             if self.startup_delay > timedelta(0):
                 self.writes_resume_at = now + self.startup_delay
                 self._unsubscribers.append(
@@ -306,6 +310,8 @@ class RoomCoordinator:
         for task in tuple(self._tasks):
             task.cancel()
         self._tasks.clear()
+        for entity_id in tuple(self._silent_sensors):
+            self._clear_silence_hint(entity_id)
 
     def _create_task(self, coroutine: Coroutine[Any, Any, None]) -> None:
         """Track background work so unloading cancels it."""
@@ -428,9 +434,43 @@ class RoomCoordinator:
         state = self.hass.states.get(valve.adaptation_status_entity_id)
         return state is not None and state.attributes.get("In_progress") is True
 
-    def _confirmed_since_restart(self, state: State) -> bool:
-        """After a restart, only values reported since then show a live source."""
-        return self._ha_started_at is None or observed_at(state) >= self._ha_started_at
+    def _clear_silence_hint(self, entity_id: str) -> None:
+        self._silent_sensors.discard(entity_id)
+        ir.async_delete_issue(self.hass, DOMAIN, f"sensor_silent_{entity_id}")
+
+    def _update_silence_hints(self, room: RoomDefinition, now: datetime) -> None:
+        """Hint at available sensors that sent no value for a long time (opt-in).
+
+        The value still counts; the hint only makes a frozen sensor visible.
+        """
+        for entity_id in room.temperature_entity_ids:
+            state = self.hass.states.get(entity_id)
+            silent = (
+                self.silence_hint
+                and entity_id not in self.excluded_entity_ids
+                and state is not None
+                and _finite(state.state) is not None
+                and now - observed_at(state) > self.max_sensor_age
+            )
+            if not silent:
+                if entity_id in self._silent_sensors:
+                    self._clear_silence_hint(entity_id)
+                continue
+            self._silent_sensors.add(entity_id)
+            hours = (now - observed_at(state)).total_seconds() / 3600
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"sensor_silent_{entity_id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="sensor_silent",
+                translation_placeholders={
+                    "sensor": state.name or entity_id,
+                    "area": room.name,
+                    "hours": f"{hours:.1f}",
+                },
+            )
 
     def heat_available(self) -> bool | None:
         """Whether the heating system supplies heat; None without a usable source."""
@@ -580,10 +620,7 @@ class RoomCoordinator:
                     "external room temperature; a local offset has no effect"
                 )
             mean = average_temperature_celsius(
-                self._temperature_readings(room),
-                now=now,
-                max_age=self.max_sensor_age,
-                method=self.aggregation,
+                self._temperature_readings(room), method=self.aggregation
             )
             if mean is None:
                 raise HomeAssistantError("No fresh room temperature is available")
@@ -829,11 +866,7 @@ class RoomCoordinator:
             )
 
     def source_details(self, room: RoomDefinition) -> dict[str, list[dict[str, Any]]]:
-        """Explain, per discovered source, whether and why it is used.
-
-        Freshness is judged at the room's last evaluation, matching its mean.
-        """
-        now = self.statuses[room.area_id].evaluated_at or dt_util.utcnow()
+        """Explain, per discovered source, whether and why it is used."""
         temperatures: list[dict[str, Any]] = []
         for entity_id in room.temperature_entity_ids:
             state = self.hass.states.get(entity_id)
@@ -842,18 +875,13 @@ class RoomCoordinator:
                 status = "ignored"
             elif state is None:
                 status = "unavailable"
-            elif not self._confirmed_since_restart(state):
-                status = "waiting_since_restart"
             else:
                 status, _ = classify_reading(
                     TemperatureReading(
                         entity_id,
                         value,
                         state.attributes.get("unit_of_measurement"),
-                        observed_at(state),
-                    ),
-                    now=now,
-                    max_age=self.max_sensor_age,
+                    )
                 )
             temperatures.append(
                 {"entity_id": entity_id, "value": value, "status": status}
@@ -900,8 +928,8 @@ class RoomCoordinator:
     ) -> tuple[TemperatureReading, ...]:
         """Turn HA states into planner inputs without trusting invalid state strings.
 
-        Freshness uses the last report, so a steady sensor stays valid as long as
-        its integration keeps confirming the same value.
+        A sensor counts while Home Assistant reports it available (ZHA's keep-alive
+        decides that), however long its value has stayed the same.
         """
         readings: list[TemperatureReading] = []
         for entity_id in room.temperature_entity_ids:
@@ -909,14 +937,11 @@ class RoomCoordinator:
                 continue
             if (state := self.hass.states.get(entity_id)) is None:
                 continue
-            if not self._confirmed_since_restart(state):
-                continue
             readings.append(
                 TemperatureReading(
                     entity_id=entity_id,
                     value=_finite(state.state),
                     unit=state.attributes.get("unit_of_measurement"),
-                    observed_at=observed_at(state),
                 )
             )
         return tuple(readings)
@@ -1014,14 +1039,11 @@ class RoomCoordinator:
         """Calculate one room's state and issue only required typed service calls."""
         status = self.statuses[room.area_id]
         readings = self._temperature_readings(room)
-        mean = average_temperature_celsius(
-            readings, now=now, max_age=self.max_sensor_age, method=self.aggregation
-        )
+        mean = average_temperature_celsius(readings, method=self.aggregation)
+        self._update_silence_hints(room, now)
         window_open, unavailable_contacts = self._room_window_open(room)
         status.mean_temperature = mean
-        status.valid_temperature_sources = count_valid_readings(
-            readings, now=now, max_age=self.max_sensor_age
-        )
+        status.valid_temperature_sources = count_valid_readings(readings)
         status.window_open = window_open
         status.unavailable_window_contacts = unavailable_contacts
         status.offline_valves = tuple(

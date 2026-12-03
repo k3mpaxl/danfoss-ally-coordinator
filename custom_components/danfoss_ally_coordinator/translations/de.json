@@ -7,7 +7,8 @@
         "data": {
           "areas": "Zu koordinierende Bereiche",
           "enabled": "Zigbee-Synchronisierung aktivieren",
-          "max_sensor_age_minutes": "Maximales Alter eines Temperaturwerts",
+          "sensor_silence_hint": "Hinweis bei stummem Sensor",
+          "max_sensor_age_minutes": "Funkstille-Grenze für den Hinweis",
           "sync_temperature": "Raumtemperatur an Ventile schreiben",
           "sync_windows": "Fensterstatus an Ventile schreiben",
           "sync_valve_windows": "Eigene Fenstererkennung der Ventile im Raum teilen",
@@ -23,7 +24,8 @@
         "data_description": {
           "areas": "Nur ausgewählte Bereiche werden überwacht. Bereiche ohne passendes ZHA-Danfoss-Thermostat erscheinen nicht.",
           "enabled": "Ausgeschaltet berechnet und zeigt die Integration Mittelwert/Fensterstatus, schreibt aber keine Thermostatwerte.",
-          "max_sensor_age_minutes": "Sensoren, die länger nichts gemeldet haben, nicht verfügbar oder nicht numerisch sind, werden vom Mittelwert ausgeschlossen.",
+          "sensor_silence_hint": "Standardmäßig aus. Ein Sensor bleibt im Raum-Mittelwert, solange Home Assistant ihn als verfügbar meldet, auch wenn sich seine Temperatur nicht ändert. Wenn an, erscheint ein Reparatur-Hinweis, sobald ein verfügbarer Sensor länger als die Funkstille-Grenze keine Temperatur gesendet hat.",
+          "max_sensor_age_minutes": "Gilt für den Hinweis oben und für die Beurteilung der Ventil-eigenen Temperatur bei der Kalibrierung. Nicht verfügbare oder nicht numerische Sensoren werden immer vom Mittelwert ausgeschlossen.",
           "sync_temperature": "Der Takt folgt dem Modus „abgedeckter Heizkörper“ jedes Ventils (nur gelesen): alle 5–25 Minuten bei abgedeckt, 30 Minuten bis 2¾ Stunden bei frei.",
           "sync_windows": "Ein verfügbarer offener Kontakt öffnet den Raum; nicht verfügbare Kontakte werden ignoriert. Voraussetzung für das Teilen der Ventil-Fenstererkennung.",
           "sync_valve_windows": "Erkennt ein Ventil selbst ein offenes Fenster, schließen alle Ventile im Bereich. Ventile im Modus „abgedeckter Heizkörper“ erkennen Fenster nicht selbst.",
@@ -53,7 +55,8 @@
         "data": {
           "areas": "Zu koordinierende Bereiche",
           "enabled": "Zigbee-Synchronisierung aktivieren",
-          "max_sensor_age_minutes": "Maximales Alter eines Temperaturwerts",
+          "sensor_silence_hint": "Hinweis bei stummem Sensor",
+          "max_sensor_age_minutes": "Funkstille-Grenze für den Hinweis",
           "sync_temperature": "Raumtemperatur an Ventile schreiben",
           "sync_windows": "Fensterstatus an Ventile schreiben",
           "sync_valve_windows": "Eigene Fenstererkennung der Ventile im Raum teilen",
@@ -69,7 +72,8 @@
         "data_description": {
           "areas": "Nur ausgewählte Bereiche werden überwacht. Bereiche ohne passendes ZHA-Danfoss-Thermostat erscheinen nicht.",
           "enabled": "Ausgeschaltet berechnet und zeigt die Integration Mittelwert/Fensterstatus, schreibt aber keine Thermostatwerte.",
-          "max_sensor_age_minutes": "Sensoren, die länger nichts gemeldet haben, nicht verfügbar oder nicht numerisch sind, werden vom Mittelwert ausgeschlossen.",
+          "sensor_silence_hint": "Standardmäßig aus. Ein Sensor bleibt im Raum-Mittelwert, solange Home Assistant ihn als verfügbar meldet, auch wenn sich seine Temperatur nicht ändert. Wenn an, erscheint ein Reparatur-Hinweis, sobald ein verfügbarer Sensor länger als die Funkstille-Grenze keine Temperatur gesendet hat.",
+          "max_sensor_age_minutes": "Gilt für den Hinweis oben und für die Beurteilung der Ventil-eigenen Temperatur bei der Kalibrierung. Nicht verfügbare oder nicht numerische Sensoren werden immer vom Mittelwert ausgeschlossen.",
           "sync_temperature": "Der Takt folgt dem Modus „abgedeckter Heizkörper“ jedes Ventils (nur gelesen): alle 5–25 Minuten bei abgedeckt, 30 Minuten bis 2¾ Stunden bei frei.",
           "sync_windows": "Ein verfügbarer offener Kontakt öffnet den Raum; nicht verfügbare Kontakte werden ignoriert. Voraussetzung für das Teilen der Ventil-Fenstererkennung.",
           "sync_valve_windows": "Erkennt ein Ventil selbst ein offenes Fenster, schließen alle Ventile im Bereich. Ventile im Modus „abgedeckter Heizkörper“ erkennen Fenster nicht selbst.",
@@ -184,6 +188,10 @@
     "incomplete_valve": {
       "title": "{valve} in {area} wird nicht koordiniert",
       "description": "ZHA stellt für das Danfoss-Ventil {valve} ({area}) nicht die Steuer-Entities bereit, die diese Integration braucht: {missing}. Das Ventil wird angezeigt, aber nie beschrieben.\n\nLösung: Ist eine Entity deaktiviert, aktivieren. Sonst Einstellungen → Geräte & Dienste → ZHA → {valve} öffnen, ⋮ → Neu konfigurieren wählen und Home Assistant neu starten. Das passiert, wenn ZHA die Danfoss-Attribute des Ventils beim Anlernen als nicht unterstützt markiert hat."
+    },
+    "sensor_silent": {
+      "title": "Sensor {sensor} in {area} hat seit {hours} h keine Temperatur gesendet",
+      "description": "Home Assistant führt {sensor} ({area}) weiterhin als verfügbar, aber er hat seit {hours} Stunden keinen Temperaturwert gesendet. Sein letzter Wert zählt weiter im Raum-Mittelwert. Das ist bei Zigbee-Sensoren normal, deren Temperatur sich nicht ändert; wirkt der Wert eingefroren, prüfe den Sensor. Den Hinweis kannst du in den Optionen der Integration ausschalten."
     }
   }
 }
