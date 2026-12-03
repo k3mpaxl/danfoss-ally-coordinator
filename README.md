@@ -81,10 +81,6 @@ Manual install: copy `custom_components/danfoss_ally_coordinator` into `/config/
 - **Tested on `eTRV0103` only**, the maintainer's own valves. A user reported `eTRV0100` working ([#1](https://github.com/k3mpaxl/danfoss-ally-coordinator/issues/1)). The other models are accepted because ZHA's quirk handles them with the same clusters, but nobody has reported them yet – please open an issue with your experience.
 - Correct HA area assignments for each valve, temperature sensor and opening contact
 
-### Coming from the former overlay quirk
-
-Earlier versions shipped an optional ZHA overlay (`danfoss_ally_optimized.py`). It has been removed: it added only display entities and a slow-setpoint input, and it replaced ZHA's own clusters. If you installed it, delete `/config/zha_custom_quirks/danfoss_ally_optimized.py` (keep `custom_quirks_path` only if other custom quirks remain there) and restart. ZHA then applies its built-in Danfoss quirk again; entity IDs of the regular entities stay the same. Remove the overlay's leftover entities, now shown as *not provided*: *Scheduled heating setpoint*, *Programming operation mode*, *Status externes Raumthermometer*, *Ventilübungszeit*, *Status der Raumlastverteilung*, *Absolute maximum heating setpoint* and *Danfoss system status*.
-
 ## How it works
 
 ![Target temperature sync between two valves](docs/images/setpoint-sync.svg)
