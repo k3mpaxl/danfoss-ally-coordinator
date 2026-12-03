@@ -63,7 +63,7 @@ def test_texts_name_every_model_that_discovery_accepts():
 
     readme_lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
     for start in (
-        "A Home Assistant HACS custom integration",
+        "Everything is found by area",
         "- Danfoss Ally valves",
         "- **Discovery:**",
     ):
@@ -88,7 +88,7 @@ def test_english_project_documentation_and_service_fallback():
     """English is the default for repository docs and HA service descriptions."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     services = (DOMAIN / "services.yaml").read_text(encoding="utf-8")
-    assert "## Installation" in readme
+    assert "## Quick start" in readme
     assert "## Safety" in readme
     assert "Refresh discovery and synchronization" in services
 

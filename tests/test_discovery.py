@@ -4,14 +4,24 @@ import pytest
 
 from custom_components.danfoss_ally_coordinator.discovery import (
     DANFOSS_MODELS,
+    SUPPORTED_VALVES,
     DeviceRecord,
     EntityRecord,
     IncompleteValve,
     discover_rooms,
 )
 
-# The Ally radiator thermostat reports its hardware revision as the Zigbee model.
-ALLY_MODELS = ("eTRV0100", "eTRV0101", "eTRV0103")
+# (manufacturer, model) pairs ZHA's Danfoss quirk handles: the Ally revisions, the
+# Hive-branded and the Popp-branded versions of the same valve.
+SUPPORTED = (
+    ("Danfoss", "eTRV0100"),
+    ("Danfoss", "eTRV0101"),
+    ("Danfoss", "eTRV0103"),
+    ("Danfoss", "TRV001"),
+    ("Danfoss", "TRV003"),
+    ("D5X84YU", "eT093WRO"),
+    ("D5X84YU", "eT093WRG"),
+)
 
 
 def test_discovery_groups_zha_danfoss_valves_and_all_area_temperature_sources() -> None:
@@ -364,15 +374,17 @@ def _complete_valve(device_id: str) -> tuple[EntityRecord, ...]:
     )
 
 
-def test_supported_models_are_the_ally_revisions() -> None:
-    """The set is deliberate: not every model that ZHA's Danfoss quirk matches."""
-    assert DANFOSS_MODELS == set(ALLY_MODELS)
+def test_supported_valves_are_the_ones_zhas_quirk_matches() -> None:
+    assert SUPPORTED_VALVES == set(SUPPORTED)
+    assert DANFOSS_MODELS == {model for _, model in SUPPORTED}
 
 
-@pytest.mark.parametrize("model", ALLY_MODELS)
-def test_every_ally_revision_with_a_climate_entity_is_discovered(model: str) -> None:
+@pytest.mark.parametrize(("manufacturer", "model"), SUPPORTED)
+def test_every_supported_valve_with_a_climate_entity_is_discovered(
+    manufacturer: str, model: str
+) -> None:
     rooms = discover_rooms(
-        devices=(DeviceRecord("valve", "Danfoss", model, "office", "Valve"),),
+        devices=(DeviceRecord("valve", manufacturer, model, "office", "Valve"),),
         entities=_complete_valve("valve"),
         areas={"office": "Office"},
         selected_area_ids={"office"},
@@ -387,14 +399,15 @@ def test_every_ally_revision_with_a_climate_entity_is_discovered(model: str) -> 
     assert valve.window_entity_id == "switch.valve_window"
 
 
-@pytest.mark.parametrize("model", ALLY_MODELS)
-def test_ally_revision_without_control_entities_is_incomplete_not_controlled(
+@pytest.mark.parametrize(("manufacturer", "model"), SUPPORTED)
+def test_valve_without_control_entities_is_incomplete_not_controlled(
+    manufacturer: str,
     model: str,
 ) -> None:
     """The safety net does not depend on the model: no control entities, no writes."""
     devices = (
-        DeviceRecord("bare", "Danfoss", model, "office", "Bare"),
-        DeviceRecord("half", "Danfoss", model, "office", "Half"),
+        DeviceRecord("bare", manufacturer, model, "office", "Bare"),
+        DeviceRecord("half", manufacturer, model, "office", "Half"),
     )
     entities = (
         _zha("climate.bare", "climate", "bare-1", "bare"),
@@ -452,8 +465,8 @@ def test_both_revisions_in_one_room_are_coordinated_together() -> None:
     ("manufacturer", "model"),
     [
         ("Danfoss", "eTRV0102"),  # not a model ZHA's quirk matches
-        ("Danfoss", "TRV001"),  # Hive-branded: matched by the quirk, never run here
-        ("D5X84YU", "eT093WRO"),  # Popp-branded: another manufacturer string
+        ("Danfoss", "eT093WRO"),  # Popp model under the wrong manufacturer string
+        ("D5X84YU", "eTRV0103"),  # Ally model under the Popp manufacturer string
         ("Acme", "eTRV0100"),  # the manufacturer check stays
         (None, "eTRV0100"),
     ],
